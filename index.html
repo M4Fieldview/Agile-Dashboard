@@ -300,6 +300,48 @@
     .export-csv-btn { margin-left: auto; font-size: 11px; font-weight: 600; padding: 3px 10px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted); cursor: pointer; white-space: nowrap; }
     .export-csv-btn:hover { border-color: var(--blue); color: var(--blue); }
 
+    /* ── Stale-data banner ──────────────────────────────────────────────────
+       The pipeline has failed silently four times (a wedged deployment, the
+       Pages build rate limit twice, and GitHub disabling the workflow for
+       inactivity). Every time, Actions looked green and the only clue was the
+       age readout in the header, which nobody reads. This says it loudly. */
+    .stale-banner {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 20px;
+      font-size: 13px;
+      line-height: 1.45;
+      border-bottom: 1px solid transparent;
+    }
+    .stale-banner.show { display: flex; }
+    .stale-banner .stale-icon { font-size: 15px; flex-shrink: 0; }
+    .stale-banner .stale-text { flex: 1; min-width: 0; }
+    .stale-banner strong { font-weight: 700; }
+    .stale-banner .stale-hint { opacity: .85; font-weight: 400; }
+    .stale-banner .stale-btn {
+      flex-shrink: 0;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: var(--radius);
+      border: 1px solid currentColor;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+    }
+    .stale-banner .stale-btn:hover { background: currentColor; }
+    .stale-banner .stale-btn:hover span { color: var(--card); }
+
+    /* Fallback colours first, then the tinted versions for browsers with
+       color-mix. Both themes already define --orange and --red. */
+    .stale-banner.warn   { color: var(--orange); background: var(--card); border-bottom-color: var(--orange); }
+    .stale-banner.severe { color: var(--red);    background: var(--card); border-bottom-color: var(--red); }
+    @supports (background: color-mix(in srgb, red 10%, transparent)) {
+      .stale-banner.warn   { background: color-mix(in srgb, var(--orange) 14%, var(--card)); }
+      .stale-banner.severe { background: color-mix(in srgb, var(--red)    16%, var(--card)); }
+    }
+
     .kanban-bar {
       display: flex;
       align-items: center;
@@ -826,6 +868,14 @@
     </div>
 
   </div>
+</div>
+
+<!-- ══════════════════════ STALE DATA BANNER ══════════════════════ -->
+<!-- Outside the tab content so it shows on every view, not just Dashboard. -->
+<div class="stale-banner" id="staleBanner" role="status" aria-live="polite">
+  <span class="stale-icon" id="staleIcon" aria-hidden="true">⚠</span>
+  <span class="stale-text" id="staleText"></span>
+  <button class="stale-btn" onclick="refreshDashboard()" title="Re-check for newer data"><span>↻ Check now</span></button>
 </div>
 
 <!-- hidden sprint select kept for JSON-mode compatibility -->
@@ -2381,6 +2431,63 @@ async function pollForFreshData(prevFetchedAt, timeoutMs = 90000) {
   return last; // fall back to whatever we last got
 }
 
+// ═══════════════════════════════════════════════════════
+//  STALE DATA BANNER
+//
+//  The refresh pipeline has failed silently four times: a run wedged at the
+//  Pages deployment gate, the Pages build rate limit twice, and GitHub
+//  disabling the workflow after 60 days without a commit. In every case
+//  Actions reported success and the dashboard quietly served old numbers for
+//  days. The age was always visible in the header status line, and was never
+//  noticed. This makes staleness impossible to miss instead.
+// ═══════════════════════════════════════════════════════
+const STALE_WARN_MIN   = 60;        // an hour: well past the ~15 min cadence
+const STALE_SEVERE_MIN = 24 * 60;   // a day: certainly broken, not a blip
+
+function fmtAge(min) {
+  if (min < 90)       return `${Math.round(min)} minutes`;
+  const hrs = min / 60;
+  if (hrs < 36)       return `${Math.round(hrs)} hours`;
+  const days = hrs / 24;
+  return days < 10 ? `${days.toFixed(1)} days` : `${Math.round(days)} days`;
+}
+
+function updateStaleBanner() {
+  const el = document.getElementById('staleBanner');
+  if (!el) return;
+
+  const fetchedAt = S.jsonData?.fetchedAt;
+  if (!fetchedAt) { el.classList.remove('show'); return; }
+
+  const when = new Date(fetchedAt);
+  if (isNaN(when)) { el.classList.remove('show'); return; }
+
+  const ageMin = (Date.now() - when.getTime()) / 60000;
+
+  // Clock skew or a future timestamp: say nothing rather than something wrong.
+  if (ageMin < STALE_WARN_MIN) { el.classList.remove('show'); return; }
+
+  const severe = ageMin >= STALE_SEVERE_MIN;
+  el.classList.remove('warn', 'severe');
+  el.classList.add('show', severe ? 'severe' : 'warn');
+  document.getElementById('staleIcon').textContent = severe ? '⛔' : '⚠';
+
+  const stamp = when.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+  document.getElementById('staleText').innerHTML =
+    `<strong>These numbers are ${fmtAge(ageMin)} old.</strong> ` +
+    `Last successful update ${stamp}. ` +
+    `<span class="stale-hint">The refresh normally runs every 15 minutes, so something is stuck — ` +
+    `check the <a href="https://github.com/M4Fieldview/Agile-Dashboard/actions" target="_blank" rel="noopener" ` +
+    `style="color:inherit;text-decoration:underline">Actions tab</a>. ` +
+    `Note that a failed pipeline often still reports success.</span>`;
+}
+
+// Re-evaluate on a timer: a dashboard left open on a wall display should start
+// warning on its own, without anybody reloading the page.
+setInterval(updateStaleBanner, 60000);
+
 function activateJsonMode(jsonData) {
   S.mode    = 'json';
   S.jsonData = jsonData;
@@ -2408,6 +2515,10 @@ function activateJsonMode(jsonData) {
   badge.style.display = '';
 
   applyTeamSelection();
+
+  // Re-evaluate on every data load, so a successful refresh clears the banner
+  // immediately rather than waiting for the next minute tick.
+  updateStaleBanner();
 
   // Warn if project number field wasn't discovered
   checkFieldDiscovery(jsonData);
