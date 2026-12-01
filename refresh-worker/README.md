@@ -106,6 +106,32 @@ Because the resource owner is an organization, the token may come back
 Organization settings → Personal access tokens. A classic token with the `repo`
 scope works immediately and skips that, at the cost of broader access.
 
+## GitHub disables the workflow every 60 quiet days
+
+GitHub disables scheduled workflows in a repository with **60 days of no
+commits**, and the disabled state blocks `workflow_dispatch` as well — so the
+Worker's calls start failing with 403 and nothing runs at all.
+
+This repo is unusually exposed to it: `data.json` is published as a Pages
+artifact rather than committed, so there are no automated commits to reset the
+clock. Nothing happens for 60 days unless a person pushes code.
+
+It bit on **2026-11-24**, exactly 60 days after the last commit (2026-09-25).
+The dashboard served week-old data until someone noticed.
+
+The Worker now heals this itself: a 403 whose body mentions "disabled" triggers
+`PUT /actions/workflows/{file}/enable` and one retry. That needs the same
+**Actions: Read and write** permission the dispatch already has, so no extra
+setup. A 403 for any other reason (missing permission, token pending approval)
+does *not* attempt the enable, so a bad token cannot hammer that endpoint.
+
+To check the state by hand:
+
+    curl -s https://api.github.com/repos/M4Fieldview/Agile-Dashboard/actions/workflows/fetch-jira-data.yml | grep '"state"'
+
+`disabled_inactivity` means the workflow is off. Re-enable it from the Actions
+tab's **Enable workflow** button, or let the Worker's next run do it.
+
 ## Pages build rate limit — do not go below 15 minutes
 
 GitHub Pages has a soft limit of roughly **10 builds per hour**. A 5-minute
