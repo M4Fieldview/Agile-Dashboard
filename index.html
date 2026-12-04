@@ -1180,13 +1180,23 @@
         <option value="year">Last year</option>
         <option value="custom">Custom range</option>
       </select>
-      <div id="teamCustomRange" style="display:none;align-items:center;gap:6px;margin-left:4px">
-        <input type="date" id="teamDateFrom" onchange="renderTeamAnalytics()"
+      <!-- Always visible: the calendar used to appear only after picking
+           "Custom range", so nobody found it. Editing a date now switches the
+           period to Custom by itself, and choosing a preset fills these in so
+           the dates always show what is actually being charted. -->
+      <div id="teamCustomRange" style="display:flex;align-items:center;gap:6px;margin-left:4px">
+        <input type="date" id="teamDateFrom" onchange="onTeamDateInput()" aria-label="From date"
           style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:4px 8px;color:var(--text);font-size:12px">
         <span style="color:var(--muted);font-size:12px">to</span>
-        <input type="date" id="teamDateTo" onchange="renderTeamAnalytics()"
+        <input type="date" id="teamDateTo" onchange="onTeamDateInput()" aria-label="To date"
           style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:4px 8px;color:var(--text);font-size:12px">
       </div>
+
+      <label for="teamMemberSel" style="font-size:12px;font-weight:600;color:var(--muted);margin-left:10px">Member</label>
+      <select id="teamMemberSel" onchange="onTeamMemberChange()">
+        <option value="__all__">All members</option>
+      </select>
+
       <span id="teamDateRangeLabel" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
     </div>
     <div class="hist-content-inner">
@@ -1273,6 +1283,7 @@ const S = {
   activeBoards: [],     // boards currently loaded (for Kanban column layout)
   kanbanGroupByTeam: true,
   teamAnalyticsPeriod: 'month',
+  teamMember:          '__all__',   // Team Analytics: one member, or everyone
 };
 
 // ═══════════════════════════════════════════════════════
@@ -2856,17 +2867,61 @@ function getTeamAnalyticsDates() {
 
 function onTeamPeriodChange() {
   S.teamAnalyticsPeriod = document.getElementById('teamPeriodSel')?.value || 'month';
-  const isCustom = S.teamAnalyticsPeriod === 'custom';
-  const customEl = document.getElementById('teamCustomRange');
-  if (customEl) customEl.style.display = isCustom ? 'flex' : 'none';
-  if (!isCustom) renderTeamAnalytics();
+  renderTeamAnalytics();
+}
+
+// Editing either date means the person wants that range, so switch the period
+// to Custom rather than silently ignoring what they just picked.
+function onTeamDateInput() {
+  const sel = document.getElementById('teamPeriodSel');
+  if (sel) sel.value = 'custom';
+  S.teamAnalyticsPeriod = 'custom';
+  renderTeamAnalytics();
+}
+
+function onTeamMemberChange() {
+  S.teamMember = document.getElementById('teamMemberSel')?.value || '__all__';
+  renderTeamAnalytics();
+}
+
+// So an exported CSV says who it covers once it is out of the browser.
+function teamFilterSuffix() {
+  return S.teamMember && S.teamMember !== '__all__' ? ` — ${S.teamMember}` : '';
+}
+
+// Rebuild the member list from every entry, not just the ones in the current
+// period, so changing the dates cannot make the selected person disappear.
+function populateTeamMemberFilter() {
+  const sel = document.getElementById('teamMemberSel');
+  if (!sel) return;
+
+  const names = [...new Set((S.processed?.allEntries || []).map(e => e.assignee).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+
+  const wanted = S.teamMember && names.includes(S.teamMember) ? S.teamMember : '__all__';
+  sel.innerHTML = '<option value="__all__">All members</option>' +
+    names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+  sel.value   = wanted;
+  S.teamMember = wanted;
 }
 
 function renderTeamAnalytics() {
   if (!S.processed) return;
 
+  populateTeamMemberFilter();
+
   const { from: cutoff, to: cutoffTo } = getTeamAnalyticsDates();
   const now = new Date();
+
+  // Mirror a preset's resolved range into the date inputs so the calendar
+  // always shows the window being charted. Setting .value fires no change
+  // event, so this cannot loop back into onTeamDateInput().
+  if (S.teamAnalyticsPeriod !== 'custom') {
+    const fromEl = document.getElementById('teamDateFrom');
+    const toEl   = document.getElementById('teamDateTo');
+    if (fromEl) fromEl.value = cutoff   || '';
+    if (toEl)   toEl.value   = cutoffTo || '';
+  }
 
   // Show the resolved date range next to the selector
   (function() {
@@ -2888,14 +2943,23 @@ function renderTeamAnalytics() {
     return d.toISOString().slice(0, 10);
   };
 
+  const memberFilter = S.teamMember && S.teamMember !== '__all__' ? S.teamMember : null;
   const entries = (S.processed.allEntries || []).filter(e =>
-    (!cutoff || e.dateKey >= cutoff) && e.dateKey <= cutoffTo
+    (!cutoff || e.dateKey >= cutoff) && e.dateKey <= cutoffTo &&
+    (!memberFilter || e.assignee === memberFilter)
   );
   const noDataEl = document.getElementById('teamNoData');
   const statsEl  = document.getElementById('teamStats');
 
   if (!entries.length) {
-    if (noDataEl) noDataEl.style.display = '';
+    if (noDataEl) {
+      // Name the filter that emptied the view: with a member selected it is
+      // usually the member, not the period, and the two are easy to confuse.
+      noDataEl.textContent = memberFilter
+        ? `No worklog data for ${memberFilter} in this period.`
+        : 'No worklog data for this period.';
+      noDataEl.style.display = '';
+    }
     if (statsEl)  statsEl.style.display  = 'none';
     ['teamType','teamAlloc'].forEach(id => destroyChart(id));
     const cov  = document.getElementById('teamCoverageTable');
@@ -3153,7 +3217,7 @@ function exportTeamAllocCSV() {
   const { members, memberAlloc, allJobs } = d;
   const dateRange = document.getElementById('teamDateRangeLabel')?.textContent || '';
   const rows = [
-    [`Member Allocation by Project — ${dateRange}`],
+    [`Member Allocation by Project — ${dateRange}${teamFilterSuffix()}`],
     [],
     ['Member', ...allJobs, 'Total Hours'],
   ];
@@ -3170,7 +3234,7 @@ function exportTeamCoverageCSV() {
   const { coverage, covJobs, covTeams } = d;
   const dateRange = document.getElementById('teamDateRangeLabel')?.textContent || '';
   const rows = [
-    [`Cross-Team Project Coverage — ${dateRange}`],
+    [`Cross-Team Project Coverage — ${dateRange}${teamFilterSuffix()}`],
     [],
     ['Project #', ...covTeams, 'Teams Active', 'Total Hours'],
   ];
