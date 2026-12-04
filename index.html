@@ -300,6 +300,76 @@
     .export-csv-btn { margin-left: auto; font-size: 11px; font-weight: 600; padding: 3px 10px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted); cursor: pointer; white-space: nowrap; }
     .export-csv-btn:hover { border-color: var(--blue); color: var(--blue); }
 
+    /* ── Date-range picker ──────────────────────────────────────────────────
+       One popover for both ends of the range. Replaces two separate
+       <input type="date"> fields, which made you open two calendars and gave
+       no sense of the span between them. */
+    .rp-wrap { position: relative; display: inline-flex; }
+    .rp-trigger {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 4px 10px;
+      color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer;
+      white-space: nowrap;
+    }
+    .rp-trigger:hover { border-color: var(--blue); }
+    .rp-trigger .rp-caret { color: var(--muted); font-size: 10px; }
+
+    .rp-pop {
+      display: none;
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px;
+      box-shadow: 0 8px 28px rgba(0,0,0,.22);
+    }
+    .rp-pop.open { display: block; }
+    .rp-months { display: flex; gap: 18px; }
+    @media (max-width: 720px) { .rp-months .rp-month + .rp-month { display: none; } }
+
+    .rp-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px; gap: 8px;
+    }
+    .rp-title { font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap; }
+    .rp-nav {
+      background: none; border: 1px solid var(--border); border-radius: 4px;
+      color: var(--muted); cursor: pointer; font-size: 12px; line-height: 1;
+      padding: 3px 7px;
+    }
+    .rp-nav:hover { border-color: var(--blue); color: var(--blue); }
+
+    .rp-grid { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; }
+    .rp-dow {
+      font-size: 10px; font-weight: 700; color: var(--muted);
+      text-align: center; text-transform: uppercase; padding-bottom: 4px;
+    }
+    .rp-day {
+      height: 28px; line-height: 28px; text-align: center;
+      font-size: 12px; border-radius: 4px; cursor: pointer; color: var(--text);
+      user-select: none;
+    }
+    .rp-day:hover    { background: var(--border); }
+    .rp-day.blank    { visibility: hidden; cursor: default; }
+    .rp-day.in-range { background: rgba(76,154,255,.16); border-radius: 0; }
+    .rp-day.edge     { background: var(--blue); color: #fff; font-weight: 700; border-radius: 4px; }
+    .rp-day.today    { box-shadow: inset 0 0 0 1px var(--blue); }
+
+    .rp-foot {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-top: 10px; padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .rp-hint { font-size: 11px; color: var(--muted); }
+    .rp-actions { display: flex; gap: 6px; }
+    .rp-btn {
+      font-size: 11px; font-weight: 600; padding: 4px 10px;
+      border-radius: var(--radius); border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); cursor: pointer;
+    }
+    .rp-btn:hover { border-color: var(--blue); color: var(--blue); }
+    .rp-btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .rp-btn.primary:disabled { opacity: .45; cursor: default; }
+
     /* ── Stale-data banner ──────────────────────────────────────────────────
        The pipeline has failed silently four times (a wedged deployment, the
        Pages build rate limit twice, and GitHub disabling the workflow for
@@ -1180,16 +1250,17 @@
         <option value="year">Last year</option>
         <option value="custom">Custom range</option>
       </select>
-      <!-- Always visible: the calendar used to appear only after picking
-           "Custom range", so nobody found it. Editing a date now switches the
-           period to Custom by itself, and choosing a preset fills these in so
-           the dates always show what is actually being charted. -->
-      <div id="teamCustomRange" style="display:flex;align-items:center;gap:6px;margin-left:4px">
-        <input type="date" id="teamDateFrom" onchange="onTeamDateInput()" aria-label="From date"
-          style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:4px 8px;color:var(--text);font-size:12px">
-        <span style="color:var(--muted);font-size:12px">to</span>
-        <input type="date" id="teamDateTo" onchange="onTeamDateInput()" aria-label="To date"
-          style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:4px 8px;color:var(--text);font-size:12px">
+      <!-- One popover for both ends of the range. Choosing a preset fills it
+           in, so the button always shows the window actually being charted. -->
+      <div class="rp-wrap" style="margin-left:4px">
+        <button type="button" class="rp-trigger" id="teamRangeBtn"
+                onclick="toggleTeamRangePicker(event)"
+                aria-haspopup="dialog" aria-expanded="false">
+          <span aria-hidden="true">&#128197;</span>
+          <span id="teamRangeBtnLabel">Select dates</span>
+          <span class="rp-caret" aria-hidden="true">&#9660;</span>
+        </button>
+        <div class="rp-pop" id="teamRangePop" role="dialog" aria-label="Select a date range"></div>
       </div>
 
       <label for="teamMemberSel" style="font-size:12px;font-weight:600;color:var(--muted);margin-left:10px">Member</label>
@@ -1290,6 +1361,11 @@ const S = {
   kanbanGroupByTeam: true,
   teamAnalyticsPeriod: 'month',
   teamMember:          '__all__',   // Team Analytics: one member, or everyone
+  teamCustomFrom:      null,        // Custom range, yyyy-mm-dd
+  teamCustomTo:        null,
+  rpStart:             null,        // Range picker, mid-selection
+  rpEnd:               null,
+  rpMonth:             null,        // Left-hand month shown in the picker
 };
 
 // ═══════════════════════════════════════════════════════
@@ -2840,31 +2916,33 @@ function renderProjectHistory() {
 function getTeamAnalyticsDates() {
   const period = document.getElementById('teamPeriodSel')?.value || 'month';
   const today  = new Date();
-  const toStr  = today.toISOString().slice(0, 10);
+  // rpIso formats from local date parts. The old toISOString().slice(0,10)
+  // converted to UTC first, which lands on the previous day for anyone east of
+  // Greenwich — harmless here, wrong anywhere else.
+  const toStr  = rpIso(today);
   let fromStr;
   switch (period) {
     case 'week': {
       const d = new Date(today);
       const dow = d.getDay();
       d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1)); // back to Monday
-      fromStr = d.toISOString().slice(0, 10);
+      fromStr = rpIso(d);
       break;
     }
     case 'month':
-      fromStr = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
+      fromStr = rpIso(new Date(today.getFullYear(), today.getMonth(), 1));
       break;
     case '3months':
-      fromStr = new Date(today.getFullYear(), today.getMonth() - 3, 1).toISOString().slice(0, 10);
+      fromStr = rpIso(new Date(today.getFullYear(), today.getMonth() - 3, 1));
       break;
     case '6months':
-      fromStr = new Date(today.getFullYear(), today.getMonth() - 6, 1).toISOString().slice(0, 10);
+      fromStr = rpIso(new Date(today.getFullYear(), today.getMonth() - 6, 1));
       break;
     case 'year':
-      fromStr = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate()).toISOString().slice(0, 10);
+      fromStr = rpIso(new Date(today.getFullYear() - 1, today.getMonth(), today.getDate()));
       break;
     case 'custom':
-      fromStr = document.getElementById('teamDateFrom')?.value || null;
-      return { from: fromStr, to: document.getElementById('teamDateTo')?.value || toStr };
+      return { from: S.teamCustomFrom || null, to: S.teamCustomTo || toStr };
     default:
       fromStr = null;
   }
@@ -2876,13 +2954,179 @@ function onTeamPeriodChange() {
   renderTeamAnalytics();
 }
 
-// Editing either date means the person wants that range, so switch the period
-// to Custom rather than silently ignoring what they just picked.
-function onTeamDateInput() {
+// ═══════════════════════════════════════════════════════
+//  DATE RANGE PICKER  (Team Analytics)
+//
+//  Both ends chosen in one popover. Two <input type="date"> fields meant two
+//  separate calendars and no sense of the span between them.
+// ═══════════════════════════════════════════════════════
+const RP_DOW    = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+const RP_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+                   'July', 'August', 'September', 'October', 'November', 'December'];
+
+// Local date -> yyyy-mm-dd. Never toISOString(): that converts to UTC and
+// lands on the previous day for anyone east of Greenwich.
+function rpIso(d) {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function rpParse(iso) {
+  if (!iso) return null;
+  const [y, m, d] = iso.split('-').map(Number);
+  return (y && m && d) ? new Date(y, m - 1, d) : null;
+}
+
+function rpFmt(iso) {
+  const d = rpParse(iso);
+  return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+}
+
+function updateTeamRangeLabel(from, to) {
+  const el = document.getElementById('teamRangeBtnLabel');
+  if (!el) return;
+  el.textContent = from && to ? `${rpFmt(from)} – ${rpFmt(to)}`
+                 : from       ? `${rpFmt(from)} – …`
+                 : 'Select dates';
+}
+
+function toggleTeamRangePicker(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = document.getElementById('teamRangePop');
+  if (!pop) return;
+  if (pop.classList.contains('open')) { closeTeamRangePicker(); return; }
+
+  // Start from whatever is currently charted, so the popover opens showing it.
+  S.rpStart = S.teamCustomFrom || null;
+  S.rpEnd   = S.teamCustomTo   || null;
+  const anchor = rpParse(S.rpStart) || new Date();
+  S.rpMonth = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+
+  pop.classList.add('open');
+  document.getElementById('teamRangeBtn')?.setAttribute('aria-expanded', 'true');
+  renderTeamRangePicker();
+
+  // Defer so the click that opened the popover doesn't immediately close it.
+  setTimeout(() => {
+    document.addEventListener('click', rpOutsideClick);
+    document.addEventListener('keydown', rpEscKey);
+  }, 0);
+}
+
+function closeTeamRangePicker() {
+  const pop = document.getElementById('teamRangePop');
+  if (pop) pop.classList.remove('open');
+  document.getElementById('teamRangeBtn')?.setAttribute('aria-expanded', 'false');
+  document.removeEventListener('click', rpOutsideClick);
+  document.removeEventListener('keydown', rpEscKey);
+  // Discard a half-finished selection so the label never lies.
+  updateTeamRangeLabel(S.teamCustomFrom, S.teamCustomTo);
+}
+
+function rpOutsideClick(e) {
+  if (!e.target.closest('.rp-wrap')) closeTeamRangePicker();
+}
+
+function rpEscKey(e) {
+  if (e.key === 'Escape') closeTeamRangePicker();
+}
+
+function rpShiftMonth(delta) {
+  S.rpMonth = new Date(S.rpMonth.getFullYear(), S.rpMonth.getMonth() + delta, 1);
+  renderTeamRangePicker();
+}
+
+function rpPick(iso) {
+  // First click starts a new range; second click closes it, swapping the ends
+  // if they were chosen backwards.
+  if (!S.rpStart || S.rpEnd) {
+    S.rpStart = iso;
+    S.rpEnd   = null;
+  } else if (iso < S.rpStart) {
+    S.rpEnd   = S.rpStart;
+    S.rpStart = iso;
+  } else {
+    S.rpEnd = iso;
+  }
+  renderTeamRangePicker();
+  updateTeamRangeLabel(S.rpStart, S.rpEnd);
+}
+
+function rpApply() {
+  if (!S.rpStart) return;
+  S.teamCustomFrom = S.rpStart;
+  S.teamCustomTo   = S.rpEnd || S.rpStart;     // a single day is a valid range
   const sel = document.getElementById('teamPeriodSel');
   if (sel) sel.value = 'custom';
   S.teamAnalyticsPeriod = 'custom';
+  closeTeamRangePicker();
   renderTeamAnalytics();
+}
+
+function rpMonthGrid(monthDate) {
+  const year  = monthDate.getFullYear();
+  const month = monthDate.getMonth();
+  const first = new Date(year, month, 1);
+  const days  = new Date(year, month + 1, 0).getDate();
+
+  // Monday-first, matching the rest of the dashboard's weeks.
+  const lead = (first.getDay() + 6) % 7;
+  const todayIso = rpIso(new Date());
+
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<div class="rp-day blank"></div>');
+
+  for (let d = 1; d <= days; d++) {
+    const iso = rpIso(new Date(year, month, d));
+    const isStart = iso === S.rpStart;
+    const isEnd   = iso === S.rpEnd;
+    const inRange = S.rpStart && S.rpEnd && iso > S.rpStart && iso < S.rpEnd;
+    const cls = ['rp-day'];
+    if (isStart || isEnd) cls.push('edge');
+    else if (inRange)     cls.push('in-range');
+    if (iso === todayIso) cls.push('today');
+    cells.push(`<div class="${cls.join(' ')}" role="button" tabindex="0" ` +
+               `onclick="rpPick('${iso}')" aria-label="${iso}">${d}</div>`);
+  }
+
+  return `
+    <div class="rp-month">
+      <div class="rp-title">${RP_MONTHS[month]} ${year}</div>
+      <div class="rp-grid">
+        ${RP_DOW.map(d => `<div class="rp-dow">${d}</div>`).join('')}
+        ${cells.join('')}
+      </div>
+    </div>`;
+}
+
+function renderTeamRangePicker() {
+  const pop = document.getElementById('teamRangePop');
+  if (!pop) return;
+
+  const left  = S.rpMonth;
+  const right = new Date(left.getFullYear(), left.getMonth() + 1, 1);
+  const hint  = !S.rpStart          ? 'Click a start date'
+              : !S.rpEnd            ? 'Now click an end date'
+              : `${rpFmt(S.rpStart)} – ${rpFmt(S.rpEnd)}`;
+
+  pop.innerHTML = `
+    <div class="rp-head">
+      <button type="button" class="rp-nav" onclick="rpShiftMonth(-1)" aria-label="Previous month">&#9664;</button>
+      <span class="rp-hint">${escapeHtml(hint)}</span>
+      <button type="button" class="rp-nav" onclick="rpShiftMonth(1)" aria-label="Next month">&#9654;</button>
+    </div>
+    <div class="rp-months">
+      ${rpMonthGrid(left)}
+      ${rpMonthGrid(right)}
+    </div>
+    <div class="rp-foot">
+      <span class="rp-hint">Pick two dates, or one for a single day.</span>
+      <div class="rp-actions">
+        <button type="button" class="rp-btn" onclick="closeTeamRangePicker()">Cancel</button>
+        <button type="button" class="rp-btn primary" onclick="rpApply()" ${S.rpStart ? '' : 'disabled'}>Apply</button>
+      </div>
+    </div>`;
 }
 
 function onTeamMemberChange() {
@@ -2945,15 +3189,13 @@ function renderTeamAnalytics() {
   const { from: cutoff, to: cutoffTo } = getTeamAnalyticsDates();
   const now = new Date();
 
-  // Mirror a preset's resolved range into the date inputs so the calendar
-  // always shows the window being charted. Setting .value fires no change
-  // event, so this cannot loop back into onTeamDateInput().
+  // Mirror a preset's resolved range into the picker, so opening the calendar
+  // shows the window currently being charted rather than an empty slate.
   if (S.teamAnalyticsPeriod !== 'custom') {
-    const fromEl = document.getElementById('teamDateFrom');
-    const toEl   = document.getElementById('teamDateTo');
-    if (fromEl) fromEl.value = cutoff   || '';
-    if (toEl)   toEl.value   = cutoffTo || '';
+    S.teamCustomFrom = cutoff   || null;
+    S.teamCustomTo   = cutoffTo || null;
   }
+  updateTeamRangeLabel(S.teamCustomFrom, S.teamCustomTo);
 
   // Show the resolved date range next to the selector
   (function() {
