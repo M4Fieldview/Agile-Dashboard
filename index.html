@@ -1220,6 +1220,12 @@
         </div>
       </div>
 
+      <!-- Hours by project number (respects the period and member filters) -->
+      <div class="chart-card" style="margin-bottom:20px">
+        <div class="chart-card-header"><h3 class="chart-title">Hours by Project Number</h3><span style="font-size:11px;color:var(--muted);margin-left:8px">Time allocated per project for the current filters</span><button onclick="exportTeamProjectCSV()" class="export-csv-btn" title="Export as CSV (opens in Excel)">&#11015; Export</button></div>
+        <div id="teamProjectTable" style="padding:4px 0 8px;overflow-x:auto;max-height:420px"></div>
+      </div>
+
       <!-- Cross-team project coverage -->
       <div class="chart-card" style="margin-bottom:20px">
         <div class="chart-card-header"><h3 class="chart-title">Cross-Team Project Coverage</h3><span style="font-size:11px;color:var(--muted);margin-left:8px">Hours logged per team per project</span><button onclick="exportTeamCoverageCSV()" class="export-csv-btn" title="Export as CSV (opens in Excel)">&#11015; Export</button></div>
@@ -2889,6 +2895,32 @@ function teamFilterSuffix() {
   return S.teamMember && S.teamMember !== '__all__' ? ` — ${S.teamMember}` : '';
 }
 
+function exportTeamProjectCSV() {
+  const d = S._teamProjExport;
+  if (!d || !d.projRows.length) return;
+  const { projRows, projTotalSecs } = d;
+  const dateRange = document.getElementById('teamDateRangeLabel')?.textContent || '';
+  const rows = [
+    [`Hours by Project Number — ${dateRange}${teamFilterSuffix()}`],
+    [],
+    ['Project #', 'Hours', '% of Hours', 'Tickets', 'People'],
+  ];
+  projRows.forEach(r => {
+    rows.push([
+      r.job,
+      +secToHours(r.seconds).toFixed(2),
+      projTotalSecs ? +(r.seconds / projTotalSecs * 100).toFixed(1) : 0,
+      r.tickets,
+      r.people,
+    ]);
+  });
+  // People is a distinct count, so it does not sum across projects — left blank
+  // rather than printing a number that looks like a total but is not one.
+  rows.push(['Total', +secToHours(projTotalSecs).toFixed(2), 100,
+             projRows.reduce((s, r) => s + r.tickets, 0), '']);
+  downloadCSV(rows, 'hours_by_project_number.csv');
+}
+
 // Rebuild the member list from every entry, not just the ones in the current
 // period, so changing the dates cannot make the selected person disappear.
 function populateTeamMemberFilter() {
@@ -2964,8 +2996,11 @@ function renderTeamAnalytics() {
     ['teamType','teamAlloc'].forEach(id => destroyChart(id));
     const cov  = document.getElementById('teamCoverageTable');
     const heat = document.getElementById('teamHeatmap');
+    const proj = document.getElementById('teamProjectTable');
     if (cov)  cov.innerHTML  = '';
     if (heat) heat.innerHTML = '';
+    if (proj) proj.innerHTML = '';
+    S._teamProjExport = null;
     return;
   }
   if (noDataEl) noDataEl.style.display = 'none';
@@ -3121,6 +3156,68 @@ function renderTeamAnalytics() {
   S._teamCovExport.covJobs = covJobs;
   S._teamCovExport.covTeams = covTeams;
   const maxCovSecs = Math.max(...covJobs.flatMap(j => covTeams.map(t => coverage[j]?.[t] || 0)), 1);
+
+  // --- [E] Hours by project number ------------------------------------------
+  // Built from the same filtered `entries` as everything else on this tab, so
+  // the period and member selections apply without any extra wiring.
+  const projAgg = {};
+  entries.forEach(e => {
+    const job = jobNumberOf(issueByKey[e.issueKey]) || '(no project)';
+    if (!projAgg[job]) projAgg[job] = { seconds: 0, keys: new Set(), people: new Set() };
+    projAgg[job].seconds += e.seconds;
+    projAgg[job].keys.add(e.issueKey);
+    projAgg[job].people.add(e.assignee);
+  });
+
+  const projRows = Object.entries(projAgg)
+    .map(([job, v]) => ({
+      job,
+      seconds: v.seconds,
+      tickets: v.keys.size,
+      people:  v.people.size,
+    }))
+    .sort((a, b) => b.seconds - a.seconds);
+
+  const projTotalSecs = projRows.reduce((s, r) => s + r.seconds, 0);
+  const projMaxSecs   = Math.max(...projRows.map(r => r.seconds), 1);
+  S._teamProjExport   = { projRows, projTotalSecs };
+
+  const projHtml = projRows.length ? `
+    <table class="team-coverage">
+      <thead><tr>
+        <th>Project #</th>
+        <th style="text-align:right">Hours</th>
+        <th style="text-align:right">% of Hours</th>
+        <th style="text-align:right">Tickets</th>
+        <th style="text-align:right">People</th>
+      </tr></thead>
+      <tbody>
+        ${projRows.map(r => {
+          const pct = projTotalSecs ? (r.seconds / projTotalSecs * 100) : 0;
+          // A bar behind the hours cell: the ranking is the point, and a
+          // 60-row table is hard to read as bare numbers.
+          const w = (r.seconds / projMaxSecs * 100).toFixed(1);
+          return `<tr>
+            <td class="proj-label">${escapeHtml(r.job)}</td>
+            <td style="text-align:right;font-weight:600;position:relative">
+              <span style="position:absolute;left:0;top:3px;bottom:3px;width:${w}%;background:rgba(76,154,255,.18);border-radius:3px"></span>
+              <span style="position:relative">${fmtHours(secToHours(r.seconds))}</span>
+            </td>
+            <td style="text-align:right;color:var(--muted)">${pct.toFixed(1)}%</td>
+            <td style="text-align:right;color:var(--muted)">${r.tickets}</td>
+            <td style="text-align:right;color:var(--muted)">${r.people}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+      <tfoot><tr style="border-top:2px solid var(--border)">
+        <td class="proj-label">Total</td>
+        <td style="text-align:right;font-weight:700">${fmtHours(secToHours(projTotalSecs))}</td>
+        <td style="text-align:right;color:var(--muted)">100%</td>
+        <td style="text-align:right;color:var(--muted)">${projRows.reduce((s, r) => s + r.tickets, 0)}</td>
+        <td></td>
+      </tr></tfoot>
+    </table>` : '<div class="hist-no-data" style="display:block">No project time for these filters.</div>';
+  document.getElementById('teamProjectTable').innerHTML = projHtml;
 
   const covHtml = covJobs.length ? `
     <table class="team-coverage">
