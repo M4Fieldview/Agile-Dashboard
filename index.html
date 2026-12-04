@@ -1252,7 +1252,10 @@
       </select>
       <!-- One popover for both ends of the range. Choosing a preset fills it
            in, so the button always shows the window actually being charted. -->
-      <div class="rp-wrap" style="margin-left:4px">
+      <!-- Clicks inside must not reach the document-level outside-click
+           handler: picking a day re-renders this popover, so by the time the
+           event bubbles its target is detached and looks "outside". -->
+      <div class="rp-wrap" style="margin-left:4px" onclick="event.stopPropagation()">
         <button type="button" class="rp-trigger" id="teamRangeBtn"
                 onclick="toggleTeamRangePicker(event)"
                 aria-haspopup="dialog" aria-expanded="false">
@@ -3025,7 +3028,13 @@ function closeTeamRangePicker() {
 }
 
 function rpOutsideClick(e) {
-  if (!e.target.closest('.rp-wrap')) closeTeamRangePicker();
+  const t = e.target;
+  if (!t || typeof t.closest !== 'function') return;
+  // A detached target means the element was replaced by our own re-render
+  // mid-click, so the click came from inside. Closing on it would throw away
+  // the selection the person just made.
+  if (t.isConnected === false) return;
+  if (!t.closest('.rp-wrap')) closeTeamRangePicker();
 }
 
 function rpEscKey(e) {
@@ -3087,7 +3096,9 @@ function rpMonthGrid(monthDate) {
     else if (inRange)     cls.push('in-range');
     if (iso === todayIso) cls.push('today');
     cells.push(`<div class="${cls.join(' ')}" role="button" tabindex="0" ` +
-               `onclick="rpPick('${iso}')" aria-label="${iso}">${d}</div>`);
+               `onclick="rpPick('${iso}')" ` +
+               `onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rpPick('${iso}');}" ` +
+               `aria-label="${iso}">${d}</div>`);
   }
 
   return `
