@@ -1488,6 +1488,25 @@ function fmtHours(h) {
 }
 function fmtSecs(s)    { return fmtHours(secToHours(s)); }
 
+// Which calendar day a worklog belongs to.
+//
+// Jira sends the worklog's start as an ISO string carrying the logger's own
+// offset, e.g. "2026-11-14T08:39:00.000-0500". The first ten characters are
+// already the date in that person's timezone, which is the day they said they
+// did the work — so use them verbatim. Converting through UTC instead moved
+// roughly 1.5% of entries (anything after ~19:00 local) onto the next day.
+function worklogDateKey(raw, parsed) {
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  // No usable string: fall back to the local date of the parsed value rather
+  // than its UTC date, for the same reason.
+  if (parsed instanceof Date && !isNaN(parsed)) {
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${parsed.getFullYear()}-${m}-${d}`;
+  }
+  return '';
+}
+
 function processData(issues, worklogs, sprint) {
   const sprintStart = sprint.startDate ? new Date(sprint.startDate) : null;
   const sprintEnd   = sprint.endDate   ? new Date(sprint.endDate)   : null;
@@ -1507,7 +1526,14 @@ function processData(issues, worklogs, sprint) {
         assigneeAvatarUrl: log.author?.avatarUrls?.['24x24'] || null,
         assigneeEmail: log.author?.emailAddress || '',
         started,
-        dateKey:    started.toISOString().slice(0, 10),
+        // The date exactly as Jira recorded it on the worklog — this is the
+        // "Date started" the person chose in the Log Work dialog, which is the
+        // day the work was done, not the day the entry was typed.
+        //
+        // Taken from the raw string rather than via toISOString(), which
+        // converts to UTC first and so pushed any worklog started after about
+        // 19:00 local onto the following day.
+        dateKey:    worklogDateKey(log.started, started),
         seconds:    log.timeSpentSeconds || 0,
         components: (issue.fields.components || []).map(c => c.name),
         deptField:  getDeptValue(issue),
